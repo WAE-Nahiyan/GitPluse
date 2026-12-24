@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +69,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.api.GitHubErrorMapper
 import com.example.data.api.JobDto
@@ -114,6 +118,7 @@ fun RunDetailScreen(
 ) {
     val colors = GitDeckTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     // Lifecycle-aware smart polling while Run Detail screen is visible and run/jobs are active
@@ -207,7 +212,12 @@ fun RunDetailScreen(
                 LiquidPillButton(
                     onClick = {
                         if (state.logText.isNotEmpty()) {
-                            saveLogToDownloads(context, job, state.logText, onNotify)
+                            val textToSave = state.logText
+                            scope.launch(Dispatchers.IO) {
+                                saveLogToDownloads(context, job, textToSave) { msg, ok ->
+                                    scope.launch(Dispatchers.Main) { onNotify(msg, ok) }
+                                }
+                            }
                         }
                     },
                     leadingIcon = Icons.Filled.Download,
@@ -218,23 +228,34 @@ fun RunDetailScreen(
                 LiquidPillButton(
                     onClick = {
                         if (state.logText.isNotEmpty()) {
-                            runCatching {
-                                val logDir = File(context.cacheDir, "logs").apply { mkdirs() }
-                                val logFile = File(logDir, "job_${job.id}.log")
-                                logFile.writeText(state.logText)
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    logFile
-                                )
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            val textToShare = state.logText
+                            scope.launch {
+                                val uriResult = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val logDir = File(context.cacheDir, "logs").apply { mkdirs() }
+                                        val logFile = File(logDir, "job_${job.id}.log")
+                                        logFile.writeText(textToShare)
+                                        FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            logFile
+                                        )
+                                    }
                                 }
-                                context.startActivity(Intent.createChooser(send, "Share job log"))
-                            }.onFailure {
-                                onNotify("Unable to share log file.", false)
+                                uriResult.onSuccess { uri ->
+                                    runCatching {
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(send, "Share job log"))
+                                    }.onFailure {
+                                        onNotify("Unable to share log file.", false)
+                                    }
+                                }.onFailure {
+                                    onNotify("Unable to share log file.", false)
+                                }
                             }
                         }
                     },

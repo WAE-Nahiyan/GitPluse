@@ -845,12 +845,14 @@ class ArtifactsViewModel(
                     session.showSnack("Save cancelled. Temp files removed.", SnackTone.Info)
                     return@launch
                 }
-                val result = ApkSaver.saveToSafUri(
-                    sourceApk = pending.apkFile,
-                    destinationUri = destinationUri,
-                    contentResolver = contentResolver,
-                    displayName = pending.suggestedName
-                )
+                val result = withContext(Dispatchers.IO) {
+                    ApkSaver.saveToSafUri(
+                        sourceApk = pending.apkFile,
+                        destinationUri = destinationUri,
+                        contentResolver = contentResolver,
+                        displayName = pending.suggestedName
+                    )
+                }
                 result.fold(
                     onSuccess = { saved ->
                         session.showSnack(
@@ -863,7 +865,9 @@ class ArtifactsViewModel(
                     }
                 )
             } finally {
-                downloader.cleanupStaging(pending.stagingDir)
+                withContext(Dispatchers.IO) {
+                    downloader.cleanupStaging(pending.stagingDir)
+                }
             }
         }
     }
