@@ -1,0 +1,6 @@
+{
+  "name": "GitDeck",
+  "description": "Native GitHub repository manager, Actions CI monitor, and APK artifact downloader with a Liquid Glass dark UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
